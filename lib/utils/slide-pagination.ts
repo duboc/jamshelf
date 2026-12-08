@@ -108,7 +108,19 @@ export function prepareSlideSections(
           pairs.push({ text: line, origIdx: li });
         }
       }
-      if (pairs.length === 0) continue;
+      if (pairs.length === 0) {
+        if (sec.lines.every((l) => !l.trim())) {
+          prepared.push({
+            sectionIdx,
+            type: sec.type,
+            label: sec.label,
+            lines: [],
+            origLineIndices: [],
+            instrumentalOnly: true,
+          });
+        }
+        continue;
+      }
       prepared.push({
         sectionIdx,
         type: sec.type,
@@ -123,7 +135,17 @@ export function prepareSlideSections(
     const pairs = sec.lines.map((text, origIdx) => ({ text, origIdx }));
     while (pairs.length > 0 && pairs[0].text.trim() === '') pairs.shift();
     while (pairs.length > 0 && pairs[pairs.length - 1].text.trim() === '') pairs.pop();
-    if (pairs.length === 0) continue;
+    if (pairs.length === 0) {
+      prepared.push({
+        sectionIdx,
+        type: sec.type,
+        label: sec.label,
+        lines: [],
+        origLineIndices: [],
+        instrumentalOnly: true,
+      });
+      continue;
+    }
     prepared.push({
       sectionIdx,
       type: sec.type,

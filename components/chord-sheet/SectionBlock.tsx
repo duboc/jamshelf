@@ -18,11 +18,14 @@ interface SectionBlockProps {
   editMode?: boolean;
   editSubMode?: 'text' | 'chords';
   stampChord?: string | null;
+  quickChords?: string[];
   selectedCoord?: { sectionIdx: number; lineIdx: number; segIdx: number } | null;
   onChordSelect?: (sectionIdx: number, lineIdx: number, segIdx: number) => void;
   onAddChord?: (sectionIdx: number, lineIdx: number, charPos: number) => void;
   onStampChord?: (sectionIdx: number, lineIdx: number, charPos: number) => void;
+  onInsertQuickChord?: (sectionIdx: number, lineIdx: number, charPos: number, chord: string) => void;
   onLinesChange?: (sectionIdx: number, lines: string[]) => void;
+  onLiveTyping?: () => void;
   onRenameSection?: (sectionIdx: number, label: string) => void;
   onDuplicateSection?: (sectionIdx: number) => void;
   onMoveSection?: (sectionIdx: number, dir: 'up' | 'down') => void;
@@ -47,11 +50,14 @@ export const SectionBlock = memo(function SectionBlock({
   editMode = false,
   editSubMode = 'text',
   stampChord = null,
+  quickChords = [],
   selectedCoord = null,
   onChordSelect,
   onAddChord,
   onStampChord,
+  onInsertQuickChord,
   onLinesChange,
+  onLiveTyping,
   onRenameSection,
   onDuplicateSection,
   onMoveSection,
@@ -89,7 +95,9 @@ export const SectionBlock = memo(function SectionBlock({
       : null;
 
   const isSingerMode = !editMode && displayMode === 'lyrics-only';
-  const instrumentalOnly = isSingerMode && isInstrumentalSection(section.lines);
+  const hasNoContent = section.lines.every((l) => !l.trim());
+  const instrumentalOnly =
+    !editMode && (hasNoContent || (isSingerMode && isInstrumentalSection(section.lines)));
 
   const formatMark = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -278,10 +286,16 @@ export const SectionBlock = memo(function SectionBlock({
             sectionIdx={sectionIdx}
             sectionLabel={displayLabel}
             lines={section.lines}
+            quickChords={quickChords}
             selected={selectedInSection}
             stampChord={stampChord}
             onChordSelect={(lineIdx, segIdx) => onChordSelect?.(sectionIdx, lineIdx, segIdx)}
             onStampAt={(lineIdx, charPos) => onStampChord?.(sectionIdx, lineIdx, charPos)}
+            onInsertQuickChord={
+              onInsertQuickChord
+                ? (lineIdx, charPos, chord) => onInsertQuickChord(sectionIdx, lineIdx, charPos, chord)
+                : undefined
+            }
             onAddChord={(lineIdx, charPos) => onAddChord?.(sectionIdx, lineIdx, charPos)}
           />
         ) : (
@@ -289,10 +303,17 @@ export const SectionBlock = memo(function SectionBlock({
             sectionIdx={sectionIdx}
             sectionLabel={displayLabel}
             lines={section.lines}
+            quickChords={quickChords}
             selected={selectedInSection}
             onChordSelect={(lineIdx, segIdx) => onChordSelect?.(sectionIdx, lineIdx, segIdx)}
             onAddChord={(lineIdx, charPos) => onAddChord?.(sectionIdx, lineIdx, charPos)}
+            onInsertQuickChord={
+              onInsertQuickChord
+                ? (lineIdx, charPos, chord) => onInsertQuickChord(sectionIdx, lineIdx, charPos, chord)
+                : undefined
+            }
             onLinesChange={(lines) => onLinesChange?.(sectionIdx, lines)}
+            onLiveTyping={onLiveTyping}
             onUndo={onUndo}
             onRedo={onRedo}
             onDismissOverlay={onDismissOverlay}

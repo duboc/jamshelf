@@ -16,20 +16,27 @@ export function inferSectionType(label: string): SectionType {
   return 'verse';
 }
 
-// Musical chord symbol check (case-sensitive root A-G so words like "Coda", "Riff", "Tag", "Pré-refrão" are never mistaken for chords)
+// Musical chord symbol check (case-sensitive root A-G, including Brazilian 7M / 7/9 / 4/7 & N.C. so words like "Coda", "Riff", "Tag", "Pré-refrão" are never mistaken for chords)
 const CHORD_TOKEN_RE =
-  /^[A-G][#b]?(?:maj|min|m|M|dim|aug|sus|add|alt|°|ø|Δ|\+|-)?[0-9]*(?:(?:add|sus|maj|min|dim|aug|b|#|[0-9()+-])*)(?:\/[A-G][#b]?)?$/;
+  /^(?:N\.?C\.?|[A-G][#b]?(?:(?:maj|min|dim|aug|sus|add|alt|m|M)(?=[#b\d/°øΔ+()-]|$)|\d{1,2}M?|[#b]\d{1,2}|[°øΔ+-]|\([#b\dM+-]+\)|\/\d{1,2})*(?:\/[A-G][#b]?)?)$/;
 
-// A string looks like a section header (not a chord name)
+// A string looks like a section header (not a chord name or chord progression)
 export function looksLikeSection(s: string): boolean {
   const trimmed = s.trim();
   if (!trimmed) return false;
-  if (/\s/.test(trimmed)) return true;
   if (
     /^(intro|verse|chorus|pre.?chorus|pr[eé].?refr|p[oó]s.?refr|bridge|outro|solo|interlud|instrumental|grid|refr|verso|ponte|estrofe|final|coda|tag|riff|break|ending|turnaround|tema|parte|coro|m[uú]sica)/i.test(
       trimmed
     )
   ) {
+    return true;
+  }
+  if (/\s/.test(trimmed)) {
+    // Do not misclassify a standalone bracketed chord progression (e.g. "[D# Fm]" or "[C - G - Am - F]") as a section header
+    const tokens = trimmed.split(/[\s|,–—-]+/).filter(Boolean);
+    if (tokens.length > 0 && tokens.every((tok) => CHORD_TOKEN_RE.test(tok) || /^(?:x\d+|\d+x)$/i.test(tok))) {
+      return false;
+    }
     return true;
   }
   // Any standalone bracketed label that is NOT a valid chord symbol is a section header
@@ -107,30 +114,37 @@ export function parseChordPro(
   };
 
   const sections: Section[] = [];
-  let current: Section | null = null;
+  let current: (Section & { explicitHeader?: boolean }) | null = null;
 
   function pushCurrent(hasFollowingSection: boolean) {
     if (!current) return;
+    const { explicitHeader, ...sec } = current;
     if (preserveEmpty) {
       // songToChordPro inserts a single structural blank line between sections; pop only that one separator
-      if (hasFollowingSection && current.lines.length > 0 && !current.lines[current.lines.length - 1].trim()) {
-        current.lines.pop();
+      if (hasFollowingSection && sec.lines.length > 0 && !sec.lines[sec.lines.length - 1].trim()) {
+        sec.lines.pop();
       }
-      if (current.lines.length === 0) {
-        current.lines.push('');
+      if (sec.lines.length === 0) {
+        sec.lines.push('');
       }
-      sections.push(current);
+      sections.push(sec);
     } else {
-      while (current.lines.length && !current.lines[current.lines.length - 1].trim()) {
-        current.lines.pop();
+      while (sec.lines.length && !sec.lines[sec.lines.length - 1].trim()) {
+        sec.lines.pop();
       }
-      if (current.lines.length > 0) sections.push(current);
+      while (sec.lines.length && !sec.lines[0].trim()) {
+        sec.lines.shift();
+      }
+      // Keep explicitly declared sections (e.g. drums/bass "[Intro]" or "[Solo]") even when empty
+      if (sec.lines.length > 0 || explicitHeader) {
+        sections.push(sec);
+      }
     }
   }
 
   function startSection(label: string) {
     pushCurrent(true);
-    current = { type: inferSectionType(label), label, lines: [] };
+    current = { type: inferSectionType(label), label, lines: [], explicitHeader: true };
   }
 
   for (const rawLine of lines) {

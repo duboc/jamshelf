@@ -348,16 +348,35 @@ export function insertChord(line: string, charPos: number, chord: string): strin
 
 // ─── Structural section edit helpers ─────────────────────────────────────────
 
-export function addSongSection(sections: Section[], label: string): Section[] {
+export function getDefaultSectionInsertIndex(sections: Section[], label: string): number {
+  const type = inferSectionType(label.trim() || 'Verso');
+  if (type === 'intro' && sections[0]?.type !== 'intro') {
+    return 0;
+  }
+  return sections.length;
+}
+
+export function insertSongSection(
+  sections: Section[],
+  label: string,
+  atIndex?: number
+): { sections: Section[]; insertedIdx: number } {
   const cleanLabel = label.trim() || 'Verso';
-  return [
-    ...sections,
-    {
-      type: inferSectionType(cleanLabel),
-      label: cleanLabel,
-      lines: [''],
-    },
-  ];
+  const targetIdx =
+    atIndex !== undefined
+      ? Math.max(0, Math.min(sections.length, atIndex))
+      : getDefaultSectionInsertIndex(sections, cleanLabel);
+  const next = [...sections];
+  next.splice(targetIdx, 0, {
+    type: inferSectionType(cleanLabel),
+    label: cleanLabel,
+    lines: [''],
+  });
+  return { sections: next, insertedIdx: targetIdx };
+}
+
+export function addSongSection(sections: Section[], label: string): Section[] {
+  return insertSongSection(sections, label, sections.length).sections;
 }
 
 export function duplicateSongSection(sections: Section[], sectionIdx: number): Section[] {

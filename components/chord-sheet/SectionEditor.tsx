@@ -15,10 +15,13 @@ interface SectionEditorProps {
   sectionIdx: number;
   sectionLabel: string;
   lines: string[];
+  quickChords?: string[];
   selected: { lineIdx: number; segIdx: number } | null;
   onChordSelect: (lineIdx: number, segIdx: number) => void;
   onAddChord: (lineIdx: number, charPos: number) => void;
+  onInsertQuickChord?: (lineIdx: number, charPos: number, chord: string) => void;
   onLinesChange: (lines: string[]) => void;
+  onLiveTyping?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
   onDismissOverlay?: () => void;
@@ -379,10 +382,13 @@ export function SectionEditor({
   sectionIdx,
   sectionLabel,
   lines,
+  quickChords = [],
   selected,
   onChordSelect,
   onAddChord,
+  onInsertQuickChord,
   onLinesChange,
+  onLiveTyping,
   onUndo,
   onRedo,
   onDismissOverlay,
@@ -534,6 +540,7 @@ export function SectionEditor({
       const cur = domToLines(root);
       setIsEmptySection(cur.length === 0 || (cur.length === 1 && cur[0].trim() === ''));
     }
+    onLiveTyping?.();
     scheduleFlush(false);
     requestAnimationFrame(syncCaretMarker);
   };
@@ -661,69 +668,103 @@ export function SectionEditor({
   };
 
   const isChordOnlySection = !isEmptySection && lines.every((l) => !lineHasLyrics(l));
+  const quickPalette = quickChords.slice(0, 6);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       {isEmptySection && (
-        <div className="mb-1.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onAddChord(0, 0)}
-            className="pill-btn pill-btn-tonal px-3 h-9 text-xs font-mono font-semibold"
-          >
-            <PlusIcon size={13} />
-            Acorde
-          </button>
+        <div className="mb-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onInsertQuickChord &&
+              quickPalette.map((chord) => (
+                <button
+                  key={chord}
+                  type="button"
+                  onClick={() => onInsertQuickChord(0, 0, chord)}
+                  className="pill-btn bg-[var(--primary-container)] text-[var(--on-primary-container)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] px-3 h-9 text-xs font-mono font-bold"
+                  title={`Inserir acorde ${chord} em ${sectionLabel}`}
+                >
+                  + {chord}
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={() => onAddChord(0, 0)}
+              className="pill-btn bg-[var(--surface-high)] text-[var(--ink)] hover:bg-[var(--primary-container)] hover:text-[var(--on-primary-container)] px-3 h-9 text-xs font-mono font-semibold"
+            >
+              <PlusIcon size={13} />
+              {quickPalette.length > 0 && onInsertQuickChord ? 'Outro' : 'Acorde'}
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => rootRef.current?.focus()}
-            className="text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-text"
+            className="text-xs text-[var(--muted)] hover:text-[var(--ink)] cursor-text text-left"
           >
-            ou digite a letra (use [Am7] para criar acorde direto)…
+            Toque nos acordes acima, digite letra/nota (ex.: Bateria e baixo) ou salve vazia como trecho instrumental…
           </button>
         </div>
       )}
-      {caretMarker && (
-        <button
-          ref={addBtnRef}
-          type="button"
-          onPointerDown={(e) => e.preventDefault()}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleAddChordClick}
-          style={{
-            transform: `translate3d(${caretMarker.left}px, ${caretMarker.top}px, 0) translate(-50%, -50%)`,
-          }}
-          className="gm3-panel-enter gm3-caret-add-btn absolute top-0 left-0 z-20 w-10 h-10 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-ink)] text-[var(--on-accent)] text-base font-bold flex items-center justify-center shadow-lg cursor-pointer"
-          title="Adicionar acorde aqui (Alt+A)"
-          aria-label="Adicionar acorde na posição do cursor"
-        >
-          +
-        </button>
-      )}
-      <div
-        ref={rootRef}
-        data-section-editor-idx={sectionIdx}
-        role="textbox"
-        aria-multiline="true"
-        contentEditable
-        suppressContentEditableWarning
-        spellCheck={false}
-        autoCorrect="off"
-        autoCapitalize="off"
-        aria-label={`Letra e acordes de ${sectionLabel}`}
-        className="rounded-xl p-1 -m-1 focus:ring-2 focus:ring-[var(--accent)]/40 min-w-0 max-w-full overflow-x-hidden"
-        onFocus={handleFocus}
-        onInput={handleInput}
-        onBlur={handleBlur}
-        onCompositionStart={handleCompositionStart}
-        onCompositionEnd={handleCompositionEnd}
-        onBeforeInput={handleBeforeInput}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onClick={handleClick}
-      />
+      <div ref={containerRef} className="relative">
+        {caretMarker && !isEmptySection && (
+          <button
+            ref={addBtnRef}
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleAddChordClick}
+            style={{
+              transform: `translate3d(${caretMarker.left}px, ${caretMarker.top}px, 0) translate(-50%, -50%)`,
+            }}
+            className="gm3-panel-enter gm3-caret-add-btn absolute top-0 left-0 z-20 w-10 h-10 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-ink)] text-[var(--on-accent)] text-base font-bold flex items-center justify-center shadow-lg cursor-pointer"
+            title="Adicionar acorde aqui (Alt+A)"
+            aria-label="Adicionar acorde na posição do cursor"
+          >
+            +
+          </button>
+        )}
+        <div
+          ref={rootRef}
+          data-section-editor-idx={sectionIdx}
+          role="textbox"
+          aria-multiline="true"
+          contentEditable
+          suppressContentEditableWarning
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
+          aria-label={`Letra e acordes de ${sectionLabel}`}
+          className="rounded-xl p-1 -m-1 focus:ring-2 focus:ring-[var(--accent)]/40 min-w-0 max-w-full overflow-x-hidden"
+          onFocus={handleFocus}
+          onInput={handleInput}
+          onBlur={handleBlur}
+          onCompositionStart={handleCompositionStart}
+          onCompositionEnd={handleCompositionEnd}
+          onBeforeInput={handleBeforeInput}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onClick={handleClick}
+        />
+      </div>
       {isChordOnlySection && (
-        <div className="mt-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {onInsertQuickChord &&
+            quickPalette.map((chord) => (
+              <button
+                key={chord}
+                type="button"
+                onClick={() => {
+                  scheduleFlush(true, true);
+                  const lastIdx = Math.max(0, lines.length - 1);
+                  const endPos = extractLyricText(lines[lastIdx] || '').length;
+                  onInsertQuickChord(lastIdx, endPos, chord);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-high)] px-2.5 h-8 text-xs font-mono font-semibold text-[var(--ink)] hover:bg-[var(--primary-container)] hover:text-[var(--on-primary-container)] cursor-pointer transition-colors"
+                title={`Adicionar ${chord} ao final de ${sectionLabel}`}
+              >
+                + {chord}
+              </button>
+            ))}
           <button
             type="button"
             onClick={() => {
@@ -733,10 +774,10 @@ export function SectionEditor({
               onAddChord(lastIdx, endPos);
             }}
             className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--line-subtle)] px-3 h-8 text-xs font-mono font-semibold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent-ink)] hover:bg-[var(--primary-container)]/40 cursor-pointer transition-colors"
-            title="Adicionar acorde ao final desta seção instrumental"
+            title="Escolher outro acorde para adicionar ao final"
           >
             <PlusIcon size={12} />
-            Acorde
+            {quickPalette.length > 0 && onInsertQuickChord ? 'Outro' : 'Acorde'}
           </button>
         </div>
       )}

@@ -57,7 +57,7 @@ interface SongStore {
 
   addEntry: (entry: ChordProEntry) => ChordProEntry;
   removeEntry: (id: string) => void;
-  updateEntry: (id: string, text: string) => void;
+  updateEntry: (id: string, text: string) => Promise<boolean>;
   patchMeta: (id: string, key: string, value: string | number) => void;
 
   exportEntry: (id: string) => string | null;
@@ -105,12 +105,44 @@ export const useSongStore = create<SongStore>()(
 
       fetchEntries: async () => {
         try {
+          // Replay any persisted offline mutations before pulling server state so unsynced edits are never clobbered
+          const initialOps = get().pendingOps;
+          const stillPending: PendingSongOp[] = [];
+          for (const op of initialOps) {
+            try {
+              await runSongOp(op);
+            } catch {
+              stillPending.push(op);
+            }
+          }
+
           const res = await fetch('/api/songs');
           if (!res.ok) {
             throw new Error(`HTTP ${res.status}`);
           }
-          const data: ChordProEntry[] = await res.json();
-          set({ entries: data, isLoaded: true, syncError: null, pendingOps: [] });
+          const serverEntries: ChordProEntry[] = await res.json();
+          // Overlay any still-pending local mutations on top of server entries
+          let merged = [...serverEntries];
+          for (const op of stillPending) {
+            if (op.kind === 'create') {
+              if (!merged.some((e) => e.id === op.entry.id)) {
+                merged.push(op.entry);
+              }
+            } else if (op.kind === 'update') {
+              merged = merged.map((e) => (e.id === op.id ? { ...e, text: op.text } : e));
+            } else if (op.kind === 'delete') {
+              merged = merged.filter((e) => e.id !== op.id);
+            }
+          }
+          set({
+            entries: merged,
+            isLoaded: true,
+            pendingOps: stillPending,
+            syncError:
+              stillPending.length > 0
+                ? `${stillPending.length} alteração(ões) ainda não sincronizadas com o servidor.`
+                : null,
+          });
         } catch (err) {
           console.error('Failed to fetch songs from database:', err);
           set({
@@ -192,19 +224,26 @@ export const useSongStore = create<SongStore>()(
         });
       },
 
-      updateEntry: (id, text) => {
+      updateEntry: async (id, text) => {
         const op: PendingSongOp = { kind: 'update', id, text };
         set((s) => ({
           entries: s.entries.map((e) => (e.id === id ? { ...e, text } : e)),
           syncError: null,
         }));
-        runSongOp(op).catch((err) => {
+        try {
+          await runSongOp(op);
+          set((s) => ({
+            pendingOps: s.pendingOps.filter((o) => (o.kind === 'create' ? o.entry.id : o.id) !== id),
+          }));
+          return true;
+        } catch (err) {
           console.error('Failed to sync updated song:', err);
           set((s) => ({
             pendingOps: enqueueOp(s.pendingOps, op),
             syncError: 'Alteração salva neste aparelho, mas falhou ao enviar ao servidor.',
           }));
-        });
+          return false;
+        }
       },
 
       patchMeta: (id, key, value) => {
@@ -275,7 +314,7 @@ export const useSongStore = create<SongStore>()(
     {
       name: 'jamshelf-songs',
       skipHydration: true,
-      partialize: (s) => ({ entries: s.entries }),
+      partialize: (s) => ({ entries: s.entries, pendingOps: s.pendingOps }),
     }
   )
 );

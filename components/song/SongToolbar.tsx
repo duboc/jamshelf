@@ -12,6 +12,7 @@ interface SongToolbarProps {
   canRedo: boolean;
   editDirty: boolean;
   editDiscardArmed: boolean;
+  saving?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   onSaveEdit: () => void;
@@ -30,6 +31,7 @@ export function SongToolbar({
   canRedo,
   editDirty,
   editDiscardArmed,
+  saving = false,
   onUndo,
   onRedo,
   onSaveEdit,
@@ -75,27 +77,27 @@ export function SongToolbar({
           type="button"
           disabled={!canUndo}
           onClick={onUndo}
-          className="pill-btn w-10 sm:w-auto sm:px-3 h-10 lg:h-9 text-xs"
+          className="pill-btn w-10 lg:w-auto lg:px-3 h-10 lg:h-9 text-xs"
           title="Desfazer última alteração (Ctrl+Z)"
           aria-label="Desfazer"
         >
           <UndoIcon size={15} />
-          <span className="hidden sm:inline">Desfazer</span>
+          <span className="hidden lg:inline">Desfazer</span>
         </button>
         <button
           type="button"
           disabled={!canRedo}
           onClick={onRedo}
-          className="pill-btn w-10 sm:w-auto sm:px-3 h-10 lg:h-9 text-xs"
+          className="pill-btn w-10 lg:w-auto lg:px-3 h-10 lg:h-9 text-xs"
           title="Refazer alteração (Ctrl+Y)"
           aria-label="Refazer"
         >
           <RedoIcon size={15} />
-          <span className="hidden sm:inline">Refazer</span>
+          <span className="hidden lg:inline">Refazer</span>
         </button>
         {store.transpose !== 0 && editingOriginalKey && (
           <span
-            className="hidden md:inline-flex studio-chip bg-[var(--primary-container)] text-[var(--on-primary-container)] font-mono text-[11px] font-semibold"
+            className="hidden xl:inline-flex studio-chip bg-[var(--primary-container)] text-[var(--on-primary-container)] font-mono text-[11px] font-semibold"
             title="Editando sempre no tom original salvo na música"
           >
             Tom original {editingOriginalKey}
@@ -107,7 +109,7 @@ export function SongToolbar({
             title="Alterações não salvas"
           >
             <span className="w-2 h-2 rounded-full bg-[var(--accent)] flex-shrink-0" aria-hidden="true" />
-            <span className="hidden md:inline">Pendente</span>
+            <span className="hidden lg:inline">Pendente</span>
           </span>
         )}
       </div>
@@ -115,6 +117,7 @@ export function SongToolbar({
       <div className="flex items-center gap-1.5 flex-shrink-0">
         <button
           type="button"
+          disabled={saving}
           onClick={onCancelEdit}
           className={`pill-btn px-3 sm:px-3.5 h-10 lg:h-9 text-xs ${editDiscardArmed ? 'pill-btn-rec' : ''}`}
         >
@@ -122,12 +125,19 @@ export function SongToolbar({
         </button>
         <button
           type="button"
+          disabled={saving}
           onClick={onSaveEdit}
           className="pill-btn pill-btn-primary px-3.5 sm:px-4 h-10 lg:h-9 text-xs"
         >
           <CheckIcon size={14} />
-          <span className="sm:hidden">Salvar</span>
-          <span className="hidden sm:inline">Salvar e sair</span>
+          {saving ? (
+            <span>Salvando…</span>
+          ) : (
+            <>
+              <span className="sm:hidden">Salvar</span>
+              <span className="hidden sm:inline">Salvar e sair</span>
+            </>
+          )}
         </button>
       </div>
     </div>

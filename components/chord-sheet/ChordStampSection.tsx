@@ -8,10 +8,12 @@ interface ChordStampSectionProps {
   sectionIdx: number;
   sectionLabel: string;
   lines: string[];
+  quickChords?: string[];
   selected: { lineIdx: number; segIdx: number } | null;
   stampChord: string | null;
   onChordSelect: (lineIdx: number, segIdx: number) => void;
   onStampAt: (lineIdx: number, charPos: number) => void;
+  onInsertQuickChord?: (lineIdx: number, charPos: number, chord: string) => void;
   onAddChord: (lineIdx: number, charPos: number) => void;
 }
 
@@ -51,10 +53,12 @@ export function ChordStampSection({
   sectionIdx,
   sectionLabel,
   lines,
+  quickChords = [],
   selected,
   stampChord,
   onChordSelect,
   onStampAt,
+  onInsertQuickChord,
   onAddChord,
 }: ChordStampSectionProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -76,23 +80,47 @@ export function ChordStampSection({
   const isEmpty = effectiveLines.every((l) => l.trim() === '');
 
   if (isEmpty) {
+    const quickPalette = quickChords.slice(0, 6);
     return (
       <div
         ref={rootRef}
         data-section-stamp-idx={sectionIdx}
         aria-label={`Acordes de ${sectionLabel}`}
-        className="py-1.5 flex flex-wrap items-center gap-2"
+        className="py-1.5 space-y-2"
       >
-        <button
-          type="button"
-          onClick={() => (stampChord ? onStampAt(0, 0) : onAddChord(0, 0))}
-          className="pill-btn pill-btn-tonal px-3.5 h-10 text-xs font-mono font-semibold"
-        >
-          <PlusIcon size={14} />
-          {stampChord ? `Inserir ${stampChord}` : 'Inserir acorde'}
-        </button>
-        <span className="text-xs text-[var(--muted)]">
-          Toque para montar a progressão desta seção
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onInsertQuickChord && quickPalette.length > 0 ? (
+            quickPalette.map((chord) => (
+              <button
+                key={chord}
+                type="button"
+                onClick={() => onInsertQuickChord(0, 0, chord)}
+                className="pill-btn bg-[var(--primary-container)] text-[var(--on-primary-container)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] px-3 h-10 text-xs font-mono font-bold"
+              >
+                + {chord}
+              </button>
+            ))
+          ) : (
+            <button
+              type="button"
+              onClick={() => (stampChord ? onStampAt(0, 0) : onAddChord(0, 0))}
+              className="pill-btn pill-btn-tonal px-3.5 h-10 text-xs font-mono font-semibold"
+            >
+              <PlusIcon size={14} />
+              {stampChord ? `Inserir ${stampChord}` : 'Inserir acorde'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onAddChord(0, 0)}
+            className="pill-btn bg-[var(--surface-high)] px-3 h-10 text-xs font-mono font-semibold"
+          >
+            <PlusIcon size={13} />
+            Outro
+          </button>
+        </div>
+        <span className="block text-xs text-[var(--muted)]">
+          Toque nos acordes acima para montar a progressão desta seção
         </span>
       </div>
     );
@@ -133,22 +161,29 @@ export function ChordStampSection({
               className="flex flex-wrap items-center gap-1.5 py-1.5 min-h-[2.4em]"
             >
               {segs.map((seg, segIdx) => {
-                if (!seg.chord) return null;
+                const extra = seg.text.trim();
+                if (!seg.chord && !extra) return null;
                 const isSel = selected?.lineIdx === lineIdx && selected?.segIdx === segIdx;
                 return (
-                  <button
-                    key={segIdx}
-                    type="button"
-                    data-chord={seg.chord}
-                    data-stamp-chord={`${lineIdx}-${segIdx}`}
-                    onClick={() => onChordSelect(lineIdx, segIdx)}
-                    aria-label={`Editar acorde ${seg.chord}`}
-                    className={`min-w-[34px] text-center ${CHORD_CHIP_BASE} ${
-                      isSel ? SELECTED_RING : ''
-                    }`}
-                  >
-                    {seg.chord}
-                  </button>
+                  <span key={segIdx} className="inline-flex items-center gap-1.5">
+                    {seg.chord && (
+                      <button
+                        type="button"
+                        data-chord={seg.chord}
+                        data-stamp-chord={`${lineIdx}-${segIdx}`}
+                        onClick={() => onChordSelect(lineIdx, segIdx)}
+                        aria-label={`Editar acorde ${seg.chord}`}
+                        className={`min-w-[34px] text-center ${CHORD_CHIP_BASE} ${
+                          isSel ? SELECTED_RING : ''
+                        }`}
+                      >
+                        {seg.chord}
+                      </button>
+                    )}
+                    {extra ? (
+                      <span className="text-[var(--muted)] text-[0.9em]">{extra}</span>
+                    ) : null}
+                  </span>
                 );
               })}
               <button

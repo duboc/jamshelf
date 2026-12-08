@@ -241,11 +241,12 @@ export function transposeSong<T extends { originalKey: string; displayKey: strin
   };
 }
 
-/** True when `token` is a genuine chord symbol (e.g. "Am7", "Dmaj7", "D/F#"), excluding stage cues like "x2" or "pausa". */
+/** True when `token` is a genuine chord symbol (e.g. "Am7", "Dmaj7", "G7M", "D/F#", "N.C."), excluding stage cues like "x2" or "pausa". */
 export function isValidChordToken(token: string): boolean {
   const trimmed = token.trim();
-  if (!trimmed || trimmed.length > 14) return false;
-  return /^[A-G][#b]?(?:(?:maj|min|dim|aug|sus|add|m|M)(?=[#b\d/]|$)|\d{1,2}|[#b]\d{1,2})*(?:\/[A-G][#b]?)?$/.test(
+  if (!trimmed || trimmed.length > 16) return false;
+  if (/^N\.?C\.?$/i.test(trimmed)) return true;
+  return /^[A-G][#b]?(?:(?:maj|min|dim|aug|sus|add|alt|m|M)(?=[#b\d/°øΔ+()-]|$)|\d{1,2}M?|[#b]\d{1,2}|[°øΔ+-]|\([#b\dM+-]+\)|\/\d{1,2})*(?:\/[A-G][#b]?)?$/.test(
     trimmed
   );
 }

@@ -10,6 +10,7 @@ export type ScrollLeadIn = 0 | 3 | 5;
 export type LibraryViewMode = 'cards' | 'list';
 export type CapoDisplay = 'sounding' | 'shapes';
 export type SheetColumns = 1 | 2;
+export type SlideFitMode = 'auto' | 'manual';
 
 interface DisplayStore {
   displayMode: DisplayMode;
@@ -23,6 +24,10 @@ interface DisplayStore {
   setPalette: (p: PaletteTheme) => void;
   fontSize: number;
   setFontSize: (s: number) => void;
+  slideFitMode: SlideFitMode;
+  setSlideFitMode: (m: SlideFitMode) => void;
+  slideFontSize: number;
+  setSlideFontSize: (s: number) => void;
   chordsRefOpen: boolean;
   setChordsRefOpen: (v: boolean) => void;
   focusMode: boolean;
@@ -107,6 +112,10 @@ export const useDisplayStore = create<DisplayStore>()(
       },
       fontSize: 100,
       setFontSize: (sz) => set({ fontSize: Math.max(70, Math.min(180, sz)) }),
+      slideFitMode: 'auto',
+      setSlideFitMode: (m) => set({ slideFitMode: m }),
+      slideFontSize: 100,
+      setSlideFontSize: (sz) => set({ slideFontSize: Math.max(70, Math.min(180, sz)) }),
       chordsRefOpen: false,
       setChordsRefOpen: (v) => set({ chordsRefOpen: v }),
       focusMode: false,
@@ -131,6 +140,8 @@ export const useDisplayStore = create<DisplayStore>()(
         theme: s.theme,
         palette: s.palette,
         fontSize: s.fontSize,
+        slideFitMode: s.slideFitMode,
+        slideFontSize: s.slideFontSize,
         chordsRefOpen: s.chordsRefOpen,
         scrollLeadInSec: s.scrollLeadInSec,
         viewMode: s.viewMode,

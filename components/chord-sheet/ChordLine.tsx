@@ -1,8 +1,41 @@
 'use client';
 
+import { Fragment } from 'react';
 import { parseLine, extractLyricText, lineHasLyrics } from '@/lib/utils/music';
 import { PlusIcon } from '@/components/ui/Icons';
 import { ChordBadge } from './ChordBadge';
+
+/**
+ * Splits a chord's lyric text into an indivisible anchor (wide enough to sit under
+ * the chord without creating gaps after 1-letter words like "I" or "a") plus the
+ * remaining inline text that can wrap naturally across lines.
+ */
+function splitChordAnchor(
+  text: string,
+  minChars: number
+): { leadingSpace: string; anchor: string; rest: string } {
+  const leadingMatch = text.match(/^(\s*)([\s\S]*)$/);
+  const leadingSpace = leadingMatch ? leadingMatch[1] : '';
+  const body = leadingMatch ? leadingMatch[2] : text;
+  if (!body) {
+    return { leadingSpace: '', anchor: text || '\u00A0', rest: '' };
+  }
+  const tokenRe = /\S+\s*/g;
+  let endIdx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(body)) !== null) {
+    endIdx = match.index + match[0].trimEnd().length;
+    if (endIdx >= minChars) break;
+  }
+  if (endIdx === 0) {
+    return { leadingSpace, anchor: body, rest: '' };
+  }
+  return {
+    leadingSpace,
+    anchor: body.slice(0, endIdx),
+    rest: body.slice(endIdx),
+  };
+}
 
 interface ChordLineProps {
   line: string;
@@ -52,7 +85,7 @@ export function ChordLine({
       );
     }
     return (
-      <span className="inline-block font-mono font-semibold text-[0.9em] leading-none text-[var(--accent-ink)] pr-1.5 select-none">
+      <span className="inline-block font-mono font-bold text-[0.95em] leading-none tracking-[-0.01em] text-[var(--accent-ink)] pr-1.5 select-none">
         {chord}
         <span className="sr-only"> </span>
       </span>
@@ -70,7 +103,11 @@ export function ChordLine({
       }
       const text = extractLyricText(line).replace(/\s{2,}/g, ' ').trim();
       return (
-        <p className="text-[1.3em] leading-[1.7] tracking-[-0.01em] text-[var(--ink)] font-normal whitespace-pre-wrap">
+        <p
+          className={`text-[1.3em] tracking-[-0.01em] text-[var(--ink)] whitespace-pre-wrap ${
+            interactiveChords ? 'leading-[1.7] font-normal' : 'leading-[1.58] font-[450]'
+          }`}
+        >
           {text}
         </p>
       );
@@ -79,7 +116,7 @@ export function ChordLine({
     if (displayMode === 'chords-only') {
       if (!hasChords) return null;
       return (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 py-1">
           {segments
             .filter((seg) => seg.chord)
             .map((seg, i) => (
@@ -91,7 +128,11 @@ export function ChordLine({
 
     if (!hasChords) {
       return (
-        <div className="min-h-[1.45em] whitespace-pre-wrap leading-relaxed text-[var(--ink)]">
+        <div
+          className={`min-h-[1.45em] whitespace-pre-wrap text-[var(--ink)] ${
+            interactiveChords ? 'leading-relaxed' : 'leading-[1.45] font-[450]'
+          }`}
+        >
           {line || '\u00A0'}
         </div>
       );
@@ -100,7 +141,11 @@ export function ChordLine({
     // Compact horizontal chord grid for instrumental / chord-only lines (no phantom blank lyric row)
     if (!lineHasLyrics(line)) {
       return (
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 py-0.5 text-[var(--ink)]">
+        <div
+          className={`flex flex-wrap items-center text-[var(--ink)] ${
+            interactiveChords ? 'gap-x-1.5 gap-y-1 py-0.5' : 'gap-x-2.5 gap-y-1.5 py-1'
+          }`}
+        >
           {segments.map((seg, i) => {
             const extra = seg.text.trim();
             return (
@@ -116,18 +161,43 @@ export function ChordLine({
 
     return (
       <div
-        className={`flex flex-wrap items-end text-[var(--ink)] ${
-          interactiveChords ? 'leading-relaxed' : 'leading-snug'
+        className={`block text-[var(--ink)] ${
+          interactiveChords ? 'leading-relaxed' : 'leading-[1.42] font-[450] tracking-[-0.005em]'
         }`}
       >
-        {segments.map((seg, i) => (
-          <span key={i} className="inline-flex flex-col">
-            <span className={interactiveChords ? 'min-h-[1.4em]' : 'min-h-[1.2em]'}>
-              {seg.chord ? renderChord(seg.chord) : null}
-            </span>
-            <span className="whitespace-pre-wrap">{seg.text || '\u00A0'}</span>
-          </span>
-        ))}
+        {segments.map((seg, i) => {
+          const prevEndsWithSpace = i > 0 && /\s$/.test(segments[i - 1].text);
+          const rawText =
+            seg.chord && (i === 0 || prevEndsWithSpace) && /^ \S/.test(seg.text)
+              ? seg.text.slice(1)
+              : seg.text;
+
+          if (!seg.chord) {
+            return (
+              <span key={i} className="whitespace-pre-wrap">
+                {rawText}
+              </span>
+            );
+          }
+
+          const { leadingSpace, anchor, rest } = splitChordAnchor(rawText, seg.chord.length + 2);
+          return (
+            <Fragment key={i}>
+              {leadingSpace ? <span className="whitespace-pre-wrap">{leadingSpace}</span> : null}
+              <span className="inline-block align-baseline">
+                <span
+                  className={`block leading-none ${
+                    interactiveChords ? 'min-h-[1.35em] mb-[0.06em]' : 'min-h-[1.2em] mb-[0.12em]'
+                  }`}
+                >
+                  {renderChord(seg.chord)}
+                </span>
+                <span className="block whitespace-pre">{anchor}</span>
+              </span>
+              {rest ? <span className="whitespace-pre-wrap">{rest}</span> : null}
+            </Fragment>
+          );
+        })}
       </div>
     );
   }

@@ -79,8 +79,8 @@ const CARD_GAP_PX = 10;
 const HEIGHT_SAFETY_PX = 4;
 const MIN_FONT_SIZE = 70;
 const MAX_FONT_SIZE = 180;
-const AUTO_FIT_MAX_FONT = 166;
-const AUTO_FIT_MIN_FONT = 84;
+const AUTO_FIT_MAX_FONT = 172;
+const AUTO_FIT_MIN_FONT = 100;
 
 const EMPTY_STROKES: InkStroke[] = [];
 const EMPTY_NOTES: TextNote[] = [];
@@ -224,7 +224,7 @@ function SlideSectionCard({
       data-section-idx={chunk.sectionIdx}
       className={`relative rounded-[22px] flex flex-col justify-start min-h-0 ${
         allowColumnAlign ? '' : 'flex-shrink-0'
-      } ${isLyricsOnly ? 'px-4 sm:px-5 xl:px-6 py-3 xl:py-3.5' : 'px-4 sm:px-5 xl:px-6 py-2.5 xl:py-3.5'}`}
+      } ${isLyricsOnly ? 'px-4 sm:px-5 xl:px-6 py-3.5 xl:py-4' : 'px-4 sm:px-5 xl:px-6 py-3 xl:py-4'}`}
       style={{ background: colors.bg, flexGrow }}
     >
       <div className="relative" data-slide-chunk-body="true">
@@ -232,7 +232,7 @@ function SlideSectionCard({
           data-slide-line-anchor="true"
           data-section-idx={chunk.sectionIdx}
           data-orig-line={-1}
-          className="relative isolate flex items-center gap-2 mb-1.5"
+          className="relative isolate flex items-center gap-2 mb-2.5"
         >
           <StrokeLayer strokes={headerStrokes} coordMode="em" renderKind="highlighter" />
           <div
@@ -264,7 +264,7 @@ function SlideSectionCard({
           />
         </div>
 
-        <div className={isLyricsOnly ? 'space-y-1.5' : 'space-y-0.5'}>
+        <div className={isLyricsOnly ? 'space-y-2.5' : 'space-y-2'}>
           {chunk.lines.map((line, idx) => {
             const origLineIdx = chunk.origLineIndices[idx] ?? chunk.startLineIdx + idx;
             const lKey = anchorKey(chunk.sectionIdx, origLineIdx);
@@ -387,7 +387,10 @@ export function SlideshowView({
   const {
     displayMode,
     setDisplayMode,
-    fontSize: globalFontSize,
+    slideFitMode: fitMode,
+    setSlideFitMode: setFitMode,
+    slideFontSize: manualFontSize,
+    setSlideFontSize: setManualFontSize,
     theme,
     setTheme,
     capoDisplay,
@@ -423,9 +426,6 @@ export function SlideshowView({
   // Track active song by stable ID so reordering inside SetlistDrawer never swaps the live sheet
   const [activeSongId, setActiveSongId] = useState(initialResolvedId);
   const [colsPref, setColsPref] = useState<'auto' | 1 | 2>('auto');
-  // Slideshow zoom stays independent of global SongPage fontSize so Auto reset never clobbers reading prefs
-  const [fitMode, setFitMode] = useState<'auto' | 'manual'>('auto');
-  const [manualFontSize, setManualFontSize] = useState(globalFontSize || 100);
   const [stageBox, setStageBox] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [fontsTick, setFontsTick] = useState(0);
   const [measureProbe, setMeasureProbe] = useState<MeasureProbeState | null>(null);
@@ -433,7 +433,7 @@ export function SlideshowView({
     songId: '',
     pages: [],
     pageIdx: 0,
-    effectiveFontSize: globalFontSize || 100,
+    effectiveFontSize: fitMode === 'manual' ? manualFontSize : 100,
   });
   const [showSetlistDrawer, setShowSetlistDrawer] = useState(false);
   const [showSettingsPopover, setShowSettingsPopover] = useState(false);
@@ -696,7 +696,7 @@ export function SlideshowView({
       const mirror = measureRef.current;
       if (!mirror) return;
 
-      const lineGap = displayMode === 'lyrics-only' ? 6 : 2;
+      const lineGap = displayMode === 'lyrics-only' ? 10 : 8;
       const innerCardWidth = Math.max(160, measureColWidth - 40);
       const sectionEls = mirror.querySelectorAll<HTMLElement>('[data-measure-section]');
       const metrics: SlideSectionMetrics[] = [];
@@ -731,11 +731,17 @@ export function SlideshowView({
             let lineW = 0;
             if (inner.children.length > 0) {
               for (let c = 0; c < inner.children.length; c++) {
-                lineW += inner.children[c].getBoundingClientRect().width;
+                const rects = inner.children[c].getClientRects();
+                for (let r = 0; r < rects.length; r++) {
+                  lineW += rects[r].width;
+                }
               }
             } else if (textRange && inner.textContent && inner.textContent.trim().length > 0) {
               textRange.selectNodeContents(inner);
-              lineW = textRange.getBoundingClientRect().width;
+              const rects = textRange.getClientRects();
+              for (let r = 0; r < rects.length; r++) {
+                lineW += rects[r].width;
+              }
             }
             if (lineW > 0) {
               lineWidthRatios.push(lineW / innerCardWidth);
@@ -761,7 +767,7 @@ export function SlideshowView({
         cardGapPx
       );
       const stats = computeSlideFillStats(nextPages, usableHeight, effectiveCols);
-      const minAutoFont = stageBox.width >= 768 ? AUTO_FIT_MIN_FONT : 86;
+      const minAutoFont = stageBox.width >= 680 ? AUTO_FIT_MIN_FONT : 94;
 
       const computeGrowCandidate = () => {
         // On ultra-short landscape phones (< 360px stage height) with many pages, keep font compact rather than inflating turns
@@ -778,7 +784,7 @@ export function SlideshowView({
         const vertFactor = 1 + (rawVertFactor - 1) * 0.88;
         const horizCap =
           p90WidthRatio > 0.05
-            ? Math.min(displayMode === 'both' ? 1.56 : 1.52, 0.99 / p90WidthRatio)
+            ? Math.min(displayMode === 'both' ? 1.56 : 1.52, 0.95 / p90WidthRatio)
             : displayMode === 'lyrics-only'
             ? 1.52
             : 1.48;
@@ -1132,7 +1138,6 @@ export function SlideshowView({
         announceSong: `Próxima música: ${targetSong.title}`,
       };
       currentAnchorRef.current = { sectionIdx: 0, lineIdx: 0 };
-      setFitMode('auto');
       setMeasureProbe(null);
       setActiveSongId(targetSong.id);
       setTurnAnim((prev) => ({ dir: 'next', seq: prev.seq + 1 }));
@@ -1174,7 +1179,6 @@ export function SlideshowView({
         announceSong: `Música anterior: ${targetSong.title}`,
       };
       currentAnchorRef.current = { sectionIdx: 0, lineIdx: 0 };
-      setFitMode('auto');
       setMeasureProbe(null);
       setActiveSongId(targetSong.id);
       setTurnAnim((prev) => ({ dir: 'prev', seq: prev.seq + 1 }));
@@ -1206,7 +1210,6 @@ export function SlideshowView({
       const dir = idx > safeSongIdx ? 'next' : 'prev';
       pendingPageRef.current = { kind: 'first', announceSong: targetSong.title };
       currentAnchorRef.current = { sectionIdx: 0, lineIdx: 0 };
-      setFitMode('auto');
       setMeasureProbe(null);
       setActiveSongId(targetSong.id);
       setTurnAnim((prev) => ({ dir, seq: prev.seq + 1 }));
@@ -2256,6 +2259,13 @@ export function SlideshowView({
                   >
                     A-
                   </button>
+                  <span
+                    data-slides-font-value="true"
+                    className="hidden xl:inline-flex items-center justify-center h-11 px-2 font-mono text-xs font-semibold tabular-nums text-[var(--muted)] bg-[var(--surface)]"
+                    aria-hidden="true"
+                  >
+                    {activeFontSize}%
+                  </span>
                   <button
                     type="button"
                     onClick={(e) => handleAdjustFont(10, e)}
@@ -2657,11 +2667,11 @@ export function SlideshowView({
                       key={sec.sectionIdx}
                       data-measure-section={sec.sectionIdx}
                       className={`rounded-[22px] ${
-                        isLyricsOnly ? 'px-4 sm:px-5 xl:px-6 py-3 xl:py-3.5' : 'px-4 sm:px-5 xl:px-6 py-2.5 xl:py-3.5'
+                        isLyricsOnly ? 'px-4 sm:px-5 xl:px-6 py-3.5 xl:py-4' : 'px-4 sm:px-5 xl:px-6 py-3 xl:py-4'
                       }`}
                       style={{ background: colors.bg }}
                     >
-                      <div className="flex items-center gap-2 mb-1.5">
+                      <div className="flex items-center gap-2 mb-2.5">
                         <div className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 whitespace-nowrap">
                           <span className="w-2 h-2 rounded-full flex-shrink-0" />
                           <span className="font-display text-[clamp(13px,0.78em,18px)] font-semibold leading-tight">
@@ -2671,7 +2681,7 @@ export function SlideshowView({
                       </div>
                       <div
                         data-measure-lines="true"
-                        className={isLyricsOnly ? 'space-y-1.5' : 'space-y-0.5'}
+                        className={isLyricsOnly ? 'space-y-2.5' : 'space-y-2'}
                       >
                         {sec.lines.map((line, lineIdx) => (
                           <div key={lineIdx} data-measure-line={lineIdx}>

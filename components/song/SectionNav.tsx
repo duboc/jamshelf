@@ -51,7 +51,7 @@ export function SectionNav({
       {leadingSlot}
       <div
         ref={railRef}
-        className="gm3-scroll-fade-right flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-6"
+        className="relative gm3-scroll-fade-right flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-6"
       >
         {sections.map((sec, idx) => {
           const colors = SECTION_COLORS[sec.type] || SECTION_COLORS.verse;
@@ -77,8 +77,8 @@ export function SectionNav({
             </button>
           );
         })}
-        {trailingSlot}
       </div>
+      {trailingSlot}
     </nav>
   );
 }

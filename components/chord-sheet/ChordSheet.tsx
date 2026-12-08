@@ -26,11 +26,14 @@ interface ChordSheetProps {
   editMode?: boolean;
   editSubMode?: 'text' | 'chords';
   stampChord?: string | null;
+  quickChords?: string[];
   selectedCoord?: { sectionIdx: number; lineIdx: number; segIdx: number } | null;
   onChordSelect?: (sectionIdx: number, lineIdx: number, segIdx: number) => void;
   onAddChord?: (sectionIdx: number, lineIdx: number, charPos: number) => void;
   onStampChord?: (sectionIdx: number, lineIdx: number, charPos: number) => void;
+  onInsertQuickChord?: (sectionIdx: number, lineIdx: number, charPos: number, chord: string) => void;
   onLinesChange?: (sectionIdx: number, lines: string[]) => void;
+  onLiveTyping?: () => void;
   onRenameSection?: (sectionIdx: number, label: string) => void;
   onDuplicateSection?: (sectionIdx: number) => void;
   onMoveSection?: (sectionIdx: number, dir: 'up' | 'down') => void;
@@ -64,11 +67,14 @@ export function ChordSheet({
   editMode = false,
   editSubMode = 'text',
   stampChord = null,
+  quickChords = [],
   selectedCoord = null,
   onChordSelect,
   onAddChord,
   onStampChord,
+  onInsertQuickChord,
   onLinesChange,
+  onLiveTyping,
   onRenameSection,
   onDuplicateSection,
   onMoveSection,
@@ -630,11 +636,14 @@ export function ChordSheet({
             editMode={editMode}
             editSubMode={editSubMode}
             stampChord={stampChord}
+            quickChords={quickChords}
             selectedCoord={selectedCoord}
             onChordSelect={onChordSelect}
             onAddChord={onAddChord}
             onStampChord={onStampChord}
+            onInsertQuickChord={onInsertQuickChord}
             onLinesChange={onLinesChange}
+            onLiveTyping={onLiveTyping}
             onRenameSection={onRenameSection}
             onDuplicateSection={onDuplicateSection}
             onMoveSection={onMoveSection}
@@ -662,16 +671,19 @@ export function ChordSheet({
           >
             <div className="field-label">Adicionar nova seção</div>
             <div className="flex flex-wrap gap-2">
-              {QUICK_SECTION_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => onAddSection(preset)}
-                  className="pill-btn bg-[var(--surface-high)] hover:bg-[var(--primary-container)] hover:text-[var(--on-primary-container)] px-3.5 h-10 lg:h-9 text-xs"
-                >
-                  + {preset}
-                </button>
-              ))}
+              {QUICK_SECTION_PRESETS.map((preset) => {
+                const insertsAtTop = preset === 'Intro' && song.sections[0]?.type !== 'intro';
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => onAddSection(preset)}
+                    className="pill-btn bg-[var(--surface-high)] hover:bg-[var(--primary-container)] hover:text-[var(--on-primary-container)] px-3.5 h-10 lg:h-9 text-xs"
+                  >
+                    + {insertsAtTop ? 'Intro (início)' : preset}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

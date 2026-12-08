@@ -26,7 +26,7 @@ import {
   renameChord,
   deleteChord,
   insertChord,
-  addSongSection,
+  insertSongSection,
   duplicateSongSection,
   removeSongSection,
   moveSongSection,
@@ -141,6 +141,10 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   const [redoStack, setRedoStack] = useState<string[]>([]);
   const [domSyncKey, setDomSyncKey] = useState(0);
   const [editDiscardArmed, setEditDiscardArmed] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [hasLiveTyping, setHasLiveTyping] = useState(false);
+  const [addSectionMenuOpen, setAddSectionMenuOpen] = useState(false);
+  const addSectionMenuRef = useRef<HTMLDivElement>(null);
   const [selectedCoord, setSelectedCoord] = useState<SelectedCoord | null>(null);
   const [addTarget, setAddTarget] = useState<AddTarget | null>(null);
   const [deletedSectionToast, setDeletedSectionToast] = useState<{ label: string; nonce: number } | null>(null);
@@ -228,6 +232,11 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   const allChords = useMemo(
     () => (song ? extractChords(song.sections) : []),
     [song]
+  );
+
+  const quickEditChords = useMemo(
+    () => (allChords.length > 0 ? allChords : getDiatonicChordsForKey(song?.originalKey)),
+    [allChords, song?.originalKey]
   );
 
   const choPreviewSong = useMemo(() => {
@@ -387,6 +396,25 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     };
   }, []);
 
+  // Close the "+ Seção" popover in Edit Mode on outside click or Escape
+  useEffect(() => {
+    if (!addSectionMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (addSectionMenuRef.current && !addSectionMenuRef.current.contains(e.target as Node)) {
+        setAddSectionMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddSectionMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [addSectionMenuOpen]);
+
   const handleJumpToSection = useCallback((sectionIdx: number) => {
     setActiveSectionIdx(sectionIdx);
     if (arrivedTimerRef.current) clearTimeout(arrivedTimerRef.current);
@@ -539,6 +567,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     setRedoStack((s) => [...s, editDraftText]);
     setEditDraftText(previous);
     setDomSyncKey((k) => k + 1);
+    setHasLiveTyping(false);
     setSelectedCoord(null);
     setAddTarget(null);
   }, [undoStack, editDraftText, captureLiveDraft, clearDeletedSectionToast, clearReplaceAllToast]);
@@ -553,6 +582,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     setUndoStack((s) => [...s, editDraftText]);
     setEditDraftText(next);
     setDomSyncKey((k) => k + 1);
+    setHasLiveTyping(false);
     setSelectedCoord(null);
     setAddTarget(null);
   }, [redoStack, editDraftText, clearDeletedSectionToast, clearReplaceAllToast]);
@@ -569,7 +599,9 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
       : null;
 
   const editDirtyForUnload =
-    store.editMode && editOriginText !== null && editDraftText !== null && editDraftText !== editOriginText;
+    store.editMode &&
+    editOriginText !== null &&
+    ((editDraftText !== null && editDraftText !== editOriginText) || hasLiveTyping);
 
   // Warn before accidental reload/close with unsaved visual edits
   useEffect(() => {
@@ -834,7 +866,43 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   // ── Visual edit session lifecycle & draft helpers ───────────────────────────
   const currentSong = song;
   const editDirty =
-    store.editMode && editOriginText !== null && editDraftText !== null && editDraftText !== editOriginText;
+    store.editMode &&
+    editOriginText !== null &&
+    ((editDraftText !== null && editDraftText !== editOriginText) || hasLiveTyping);
+
+  /** Always reads the freshest live DOM + section labels before any structural or chord mutation. */
+  const getLiveEditSong = () => {
+    const liveText = captureLiveDraft();
+    if (liveText !== null) {
+      return parseChordPro(id, liveText, { preserveEmptySections: true });
+    }
+    return currentSong;
+  };
+
+  /** Safely scrolls a section inside ChordSheet (never calls scrollIntoView on outer ancestors). */
+  const scrollSectionIntoSheet = (sectionIdx: number, focusEditor = false) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const container = sheetScrollRef.current;
+        const sectionEl = container?.querySelector<HTMLElement>(`#section-${sectionIdx}`);
+        if (container && sectionEl) {
+          const reduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+          const targetTop = Math.min(maxScroll, Math.max(0, sectionEl.offsetTop - 16));
+          container.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+          setActiveSectionIdx(sectionIdx);
+        }
+        if (focusEditor && sectionEl) {
+          const editorEl = sectionEl.querySelector<HTMLElement>(
+            `[data-section-editor-idx="${sectionIdx}"]`
+          );
+          editorEl?.focus({ preventScroll: true });
+        }
+      });
+    });
+  };
 
   const enterVisualEdit = () => {
     const raw = exportEntry(id) ?? songToChordPro(currentSong);
@@ -867,6 +935,9 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
       setEditSubMode('text');
       setStampChord(allChords[0] ?? getDiatonicChordsForKey(currentSong.originalKey)[0] ?? null);
       setPickStampOpen(false);
+      setAddSectionMenuOpen(false);
+      setHasLiveTyping(false);
+      setSavingEdit(false);
       setUndoStack([]);
       setRedoStack([]);
       setDomSyncKey((k) => k + 1);
@@ -887,10 +958,12 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
       }
     }
     setPickStampOpen(false);
+    setAddSectionMenuOpen(false);
     setEditSubMode(nextMode);
   };
 
   const commitDraftText = (nextText: string, opts?: { coalesce?: boolean }) => {
+    setHasLiveTyping(false);
     if (editDraftText !== null && nextText === editDraftText) return;
     if (!opts?.coalesce) {
       lastMoveMetaRef.current = null;
@@ -903,34 +976,45 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     setEditDiscardArmed(false);
   };
 
-  const handleSaveVisualEdit = () => {
+  const handleSaveVisualEdit = async () => {
+    if (savingEdit) return;
     // Synchronously flush live SectionEditor DOM + section labels + title/artist so 0ms clicks never drop keystrokes
     const finalText = captureLiveDraft();
     clearDeletedSectionToast();
     clearReplaceAllToast();
+    setAddSectionMenuOpen(false);
     lastMoveMetaRef.current = null;
+
     if (finalText !== null && editOriginText !== null && finalText !== editOriginText) {
+      setSavingEdit(true);
       // Snapshot the pre-edit version in the background so visual edits are undoable in History
       fetch(`/api/songs/${id}/versions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: editOriginText }),
       }).catch(() => {});
-      updateEntry(id, finalText);
-      flashStatus('✓ Alterações salvas');
+      const synced = await updateEntry(id, finalText);
+      setSavingEdit(false);
+      flashStatus(
+        synced ? '✓ Alterações salvas' : 'Salvo neste aparelho · pendente de sincronização'
+      );
     }
+
     runStateViewTransition(() => {
       store.setEditMode(false);
       setEditSubMode('text');
       setEditOriginText(null);
       setEditDraftText(null);
+      setHasLiveTyping(false);
       setUndoStack([]);
       setRedoStack([]);
       setEditDiscardArmed(false);
       closeOverlay();
     }, 'morph');
   };
-  saveVisualEditRef.current = handleSaveVisualEdit;
+  saveVisualEditRef.current = () => {
+    void handleSaveVisualEdit();
+  };
 
   const hasUnsavedVisualEdits = () => {
     if (!store.editMode || editOriginText === null) return false;
@@ -939,6 +1023,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   };
 
   const handleCancelVisualEdit = () => {
+    if (savingEdit) return;
     if (hasUnsavedVisualEdits() && !editDiscardArmed) {
       setEditDiscardArmed(true);
       setTimeout(() => setEditDiscardArmed(false), 6000);
@@ -946,6 +1031,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     }
     clearDeletedSectionToast();
     clearReplaceAllToast();
+    setAddSectionMenuOpen(false);
     lastMoveMetaRef.current = null;
     if (storedSong) {
       setTitleInput(storedSong.title);
@@ -956,6 +1042,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
       setEditSubMode('text');
       setEditOriginText(null);
       setEditDraftText(null);
+      setHasLiveTyping(false);
       setUndoStack([]);
       setRedoStack([]);
       setEditDiscardArmed(false);
@@ -964,6 +1051,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   };
 
   const guardLeaveEdit = (proceed: () => void) => {
+    if (savingEdit) return;
     if (hasUnsavedVisualEdits() && !editDiscardArmed) {
       setEditDiscardArmed(true);
       flashStatus('Alterações não salvas · toque novamente para sair');
@@ -973,11 +1061,13 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     if (store.editMode) {
       clearDeletedSectionToast();
       clearReplaceAllToast();
+      setAddSectionMenuOpen(false);
       lastMoveMetaRef.current = null;
       store.setEditMode(false);
       setEditSubMode('text');
       setEditOriginText(null);
       setEditDraftText(null);
+      setHasLiveTyping(false);
       setUndoStack([]);
       setRedoStack([]);
       setEditDiscardArmed(false);
@@ -992,74 +1082,84 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     newLine: string,
     opts?: { coalesce?: boolean }
   ) {
-    const updatedSections = currentSong.sections.map((sec, si) => {
+    const liveSong = getLiveEditSong();
+    const updatedSections = liveSong.sections.map((sec, si) => {
       if (si !== sectionIdx) return sec;
       return {
         ...sec,
         lines: sec.lines.map((l, li) => (li === lineIdx ? newLine : l)),
       };
     });
-    commitDraftText(songToChordPro({ ...currentSong, sections: updatedSections }), opts);
+    commitDraftText(songToChordPro({ ...liveSong, sections: updatedSections }), opts);
   }
 
   function applySectionEdit(sectionIdx: number, lines: string[]) {
+    const liveSong = getLiveEditSong();
     const prevLines = currentSong.sections[sectionIdx]?.lines;
-    if (prevLines && prevLines.length === lines.length && prevLines.every((l, i) => l === lines[i])) {
+    const sameAsCurrent =
+      prevLines && prevLines.length === lines.length && prevLines.every((l, i) => l === lines[i]);
+    const liveLines = liveSong.sections[sectionIdx]?.lines;
+    const sameAsLive =
+      liveLines && liveLines.length === lines.length && liveLines.every((l, i) => l === lines[i]);
+    if (sameAsCurrent && sameAsLive && songToChordPro(liveSong) === editDraftText) {
+      setHasLiveTyping(false);
       return;
     }
-    const updatedSections = currentSong.sections.map((sec, si) =>
+    const updatedSections = liveSong.sections.map((sec, si) =>
       si === sectionIdx ? { ...sec, lines } : sec
     );
-    commitDraftText(songToChordPro({ ...currentSong, sections: updatedSections }));
+    commitDraftText(songToChordPro({ ...liveSong, sections: updatedSections }));
   }
 
   function handleRenameSection(sectionIdx: number, label: string) {
     const clean = label.replace(/[{}]/g, '').trim();
     if (!clean) return;
+    const liveSong = getLiveEditSong();
     commitDraftText(
       songToChordPro({
-        ...currentSong,
-        sections: renameSongSection(currentSong.sections, sectionIdx, clean),
+        ...liveSong,
+        sections: renameSongSection(liveSong.sections, sectionIdx, clean),
       })
     );
   }
 
   function handleDuplicateSection(sectionIdx: number) {
+    const liveSong = getLiveEditSong();
     const nextIdx = sectionIdx + 1;
     commitDraftText(
       songToChordPro({
-        ...currentSong,
-        sections: duplicateSongSection(currentSong.sections, sectionIdx),
+        ...liveSong,
+        sections: duplicateSongSection(liveSong.sections, sectionIdx),
       })
     );
     setDomSyncKey((k) => k + 1);
     closeOverlay();
     flashStatus('Seção duplicada');
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const el = sheetScrollRef.current?.querySelector<HTMLElement>(`#section-${nextIdx}`);
-        el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
-    });
+    scrollSectionIntoSheet(nextIdx, false);
   }
 
   function handleMoveSection(sectionIdx: number, dir: 'up' | 'down') {
+    const liveSong = getLiveEditSong();
+    const targetIdx = dir === 'up' ? sectionIdx - 1 : sectionIdx + 1;
+    if (targetIdx < 0 || targetIdx >= liveSong.sections.length) return;
     commitDraftText(
       songToChordPro({
-        ...currentSong,
-        sections: moveSongSection(currentSong.sections, sectionIdx, dir),
+        ...liveSong,
+        sections: moveSongSection(liveSong.sections, sectionIdx, dir),
       })
     );
     setDomSyncKey((k) => k + 1);
     closeOverlay();
+    scrollSectionIntoSheet(targetIdx, false);
   }
 
   function handleDeleteSection(sectionIdx: number) {
-    const removedLabel = formatSectionLabel(currentSong.sections[sectionIdx]?.label || 'Seção');
+    const liveSong = getLiveEditSong();
+    const removedLabel = formatSectionLabel(liveSong.sections[sectionIdx]?.label || 'Seção');
     commitDraftText(
       songToChordPro({
-        ...currentSong,
-        sections: removeSongSection(currentSong.sections, sectionIdx),
+        ...liveSong,
+        sections: removeSongSection(liveSong.sections, sectionIdx),
       })
     );
     setDomSyncKey((k) => k + 1);
@@ -1072,23 +1172,29 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
     }, 6000);
   }
 
-  function handleAddSection(label: string) {
-    const nextIdx = currentSong.sections.length;
+  function handleAddSection(label: string, atIndex?: number) {
+    const liveSong = getLiveEditSong();
+    const { sections: nextSections, insertedIdx } = insertSongSection(
+      liveSong.sections,
+      label,
+      atIndex
+    );
     commitDraftText(
       songToChordPro({
-        ...currentSong,
-        sections: addSongSection(currentSong.sections, label),
+        ...liveSong,
+        sections: nextSections,
       })
     );
-    flashStatus(`Seção "${label}" adicionada`);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const sectionEl = sheetScrollRef.current?.querySelector<HTMLElement>(`#section-${nextIdx}`);
-        sectionEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        const editorEl = sectionEl?.querySelector<HTMLElement>(`[data-section-editor-idx="${nextIdx}"]`);
-        editorEl?.focus({ preventScroll: true });
-      });
-    });
+    // Always re-sync DOM when inserting before the end (e.g. Intro at index 0) because SectionBlock is index-keyed
+    setDomSyncKey((k) => k + 1);
+    setAddSectionMenuOpen(false);
+    closeOverlay();
+    flashStatus(
+      insertedIdx === 0
+        ? `Seção "${label}" adicionada no início`
+        : `Seção "${label}" adicionada`
+    );
+    scrollSectionIntoSheet(insertedIdx, editSubMode === 'text');
   }
 
   function handleChordSelect(sectionIdx: number, lineIdx: number, segIdx: number) {
@@ -1118,13 +1224,15 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
       handleAddChord(sectionIdx, lineIdx, charPos);
       return;
     }
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     applyLineEdit(sectionIdx, lineIdx, insertChord(line, charPos, stampChord));
   }
 
   function handleMove(sectionIdx: number, lineIdx: number, segIdx: number, dir: 'left' | 'right') {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     const { line: nextLine, nextSegIdx } = moveChordWithIndex(line, segIdx, dir);
     const now = Date.now();
@@ -1141,7 +1249,8 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   }
 
   function handleMoveWord(sectionIdx: number, lineIdx: number, segIdx: number, dir: 'left' | 'right') {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     const { line: nextLine, nextSegIdx } = moveChordByWordWithIndex(line, segIdx, dir);
     const now = Date.now();
@@ -1159,7 +1268,8 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
 
   function handleStepChord(dir: 'prev' | 'next') {
     if (!selectedCoord) return;
-    const target = findAdjacentChord(currentSong.sections, selectedCoord, dir);
+    const liveSong = getLiveEditSong();
+    const target = findAdjacentChord(liveSong.sections, selectedCoord, dir);
     if (target) {
       setSelectedCoord(target);
       setAddTarget(null);
@@ -1167,16 +1277,17 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   }
 
   function handleRename(sectionIdx: number, lineIdx: number, segIdx: number, newChord: string) {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     const oldChord = parseLine(line)[segIdx]?.chord ?? '';
     const updatedLine = renameChord(line, segIdx, newChord);
-    const updatedSections = currentSong.sections.map((sec, si) =>
+    const updatedSections = liveSong.sections.map((sec, si) =>
       si === sectionIdx
         ? { ...sec, lines: sec.lines.map((l, li) => (li === lineIdx ? updatedLine : l)) }
         : sec
     );
-    commitDraftText(songToChordPro({ ...currentSong, sections: updatedSections }));
+    commitDraftText(songToChordPro({ ...liveSong, sections: updatedSections }));
 
     if (oldChord && oldChord !== newChord) {
       const remaining = countChordOccurrences(updatedSections, oldChord);
@@ -1196,32 +1307,36 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   function handleApplyReplaceAll() {
     if (!replaceAllToast) return;
     const { from, to } = replaceAllToast;
+    const liveSong = getLiveEditSong();
     const { sections: nextSections, replacedCount } = replaceAllChordsInSections(
-      currentSong.sections,
+      liveSong.sections,
       from,
       to
     );
     clearReplaceAllToast();
     if (replacedCount > 0) {
-      commitDraftText(songToChordPro({ ...currentSong, sections: nextSections }));
+      commitDraftText(songToChordPro({ ...liveSong, sections: nextSections }));
       flashStatus(`✓ ${replacedCount} ${replacedCount === 1 ? 'acorde atualizado' : 'acordes atualizados'}`);
     }
   }
 
   function handleDelete(sectionIdx: number, lineIdx: number, segIdx: number) {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     applyLineEdit(sectionIdx, lineIdx, deleteChord(line, segIdx));
   }
 
   function handleInsert(sectionIdx: number, lineIdx: number, charPos: number, chord: string) {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     applyLineEdit(sectionIdx, lineIdx, insertChord(line, charPos, chord));
   }
 
   function handleInsertAndNext(sectionIdx: number, lineIdx: number, charPos: number, chord: string) {
-    const line = currentSong.sections[sectionIdx]?.lines[lineIdx];
+    const liveSong = getLiveEditSong();
+    const line = liveSong.sections[sectionIdx]?.lines[lineIdx];
     if (line === undefined) return;
     const nextLine = insertChord(line, charPos, chord);
     applyLineEdit(sectionIdx, lineIdx, nextLine);
@@ -1434,7 +1549,7 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
   const choIsValid = /^[ \t]*\{title:[ \t]*[^\s}][^}\r\n]*\}[ \t]*$/im.test(choDraft);
   const closeExportModal = closeExportModalCallback;
 
-  const handleSaveCho = () => {
+  const handleSaveCho = async () => {
     if (!choIsValid || !choIsDirty) return;
     if (store.editMode && editDraftText !== null) {
       commitDraftText(choDraft);
@@ -1452,12 +1567,14 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
         body: JSON.stringify({ text: prev }),
       }).catch(() => {});
     }
-    updateEntry(id, choDraft);
+    const synced = await updateEntry(id, choDraft);
     setDiscardArmed(false);
     setShowExport(false);
-    flashStatus('✓ Salvo');
+    flashStatus(synced ? '✓ Salvo' : 'Salvo neste aparelho · pendente de sincronização');
   };
-  saveChoRef.current = handleSaveCho;
+  saveChoRef.current = () => {
+    void handleSaveCho();
+  };
 
   const navigateInSetlist = (songId: string, preserveCleanParam = false) => {
     if (!activeSetlist) return;
@@ -1677,10 +1794,11 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
               editSubMode={editSubMode}
               onChangeEditSubMode={handleSwitchEditSubMode}
               editingOriginalKey={song.originalKey}
-              canUndo={undoStack.length > 0}
+              canUndo={undoStack.length > 0 || hasLiveTyping}
               canRedo={redoStack.length > 0}
               editDirty={editDirty}
               editDiscardArmed={editDiscardArmed}
+              saving={savingEdit}
               onUndo={handleUndo}
               onRedo={handleRedo}
               onSaveEdit={handleSaveVisualEdit}
@@ -1790,18 +1908,47 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
             }
             trailingSlot={
               store.editMode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = sheetScrollRef.current?.querySelector<HTMLElement>('#add-section-bar');
-                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }}
-                  className="flex-shrink-0 inline-flex items-center gap-1 rounded-full px-3 h-9 text-xs font-semibold bg-[var(--primary-container)] text-[var(--on-primary-container)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] cursor-pointer transition-colors"
-                  title="Ir para adicionar nova seção"
-                >
-                  <PlusIcon size={13} />
-                  Seção
-                </button>
+                <div ref={addSectionMenuRef} className="relative flex-shrink-0">
+                  <button
+                    type="button"
+                    aria-expanded={addSectionMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setAddSectionMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full px-3 h-9 text-xs font-semibold bg-[var(--primary-container)] text-[var(--on-primary-container)] hover:bg-[var(--accent)] hover:text-[var(--on-accent)] cursor-pointer transition-colors"
+                    title="Adicionar nova seção"
+                  >
+                    <PlusIcon size={13} />
+                    Seção
+                  </button>
+                  {addSectionMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Escolher tipo de seção para adicionar"
+                      className="gm3-popover-top-right absolute right-0 top-[calc(100%+6px)] z-50 w-[min(220px,calc(100vw-24px))] rounded-[20px] bg-[var(--surface)] p-1.5 border border-[var(--line-subtle)]/50"
+                      style={{ boxShadow: 'var(--shadow-md)' }}
+                    >
+                      {['Intro', 'Verso', 'Refrão', 'Pré-refrão', 'Ponte', 'Solo', 'Final'].map((preset) => {
+                        const insertsAtTop = preset === 'Intro' && song.sections[0]?.type !== 'intro';
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => handleAddSection(preset)}
+                            className="gm3-menu-item w-full text-left px-3 py-2 text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--surface-high)] cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <span>+ {preset}</span>
+                            {insertsAtTop && (
+                              <span className="text-[11px] text-[var(--accent-ink)] font-normal">
+                                no início
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               ) : undefined
             }
           />
@@ -1817,11 +1964,14 @@ export default function SongPage({ params }: { params: Promise<{ id: string }> }
           editMode={store.editMode}
           editSubMode={editSubMode}
           stampChord={stampChord}
+          quickChords={quickEditChords}
           selectedCoord={selectedCoord}
           onChordSelect={handleChordSelect}
           onAddChord={handleAddChord}
           onStampChord={handleStampChord}
+          onInsertQuickChord={handleInsert}
           onLinesChange={applySectionEdit}
+          onLiveTyping={() => setHasLiveTyping(true)}
           onRenameSection={handleRenameSection}
           onDuplicateSection={handleDuplicateSection}
           onMoveSection={handleMoveSection}
